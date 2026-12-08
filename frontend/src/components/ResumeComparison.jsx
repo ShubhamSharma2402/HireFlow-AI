@@ -1,15 +1,18 @@
 import React, { useState, useRef } from 'react';
 import { FileText, Eye, ArrowUp, ArrowDown, MoveVertical } from 'lucide-react';
+import { cleanResumeString } from '../utils/resumeFormat';
 import './ResumeComparison.css';
 
 const safeStr = (val) => {
   if (val === null || val === undefined) return '';
-  if (typeof val === 'string') return val;
+  if (typeof val === 'string') return cleanResumeString(val);
   if (Array.isArray(val)) return val.map(safeStr).filter(Boolean).join(', ');
   if (typeof val === 'object') {
-    return val.description || val.bullet || val.text || val.improved || val.original || val.name || val.skill || JSON.stringify(val);
+    return cleanResumeString(
+      val.description || val.bullet || val.text || val.improved || val.original || val.name || val.skill || val.achievement || val.certification || JSON.stringify(val)
+    );
   }
-  return String(val);
+  return cleanResumeString(String(val));
 };
 
 /**

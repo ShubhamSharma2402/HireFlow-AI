@@ -15,7 +15,21 @@ function cleanString(val) {
     val = val.description || val.bullet || val.text || val.name || val.title || val.skill || val.summary || val.achievement || val.certification || JSON.stringify(val);
   }
   if (typeof val !== 'string') val = String(val);
-  return val.replace(LEAK_REGEX, '').trim();
+  return val
+    .replace(LEAK_REGEX, '')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2264/g, '<=')
+    .replace(/\u2265/g, '>=')
+    .replace(/[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000\uFEFF]/g, ' ')
+    .replace(/(\d+(?:\.\d+)?)\s*\/\s*([a-zA-Z%]+)/g, (match, num, unit) => {
+      if (unit === '%') return `${num}%`;
+      if (unit.toLowerCase() === 's') return `${num}s`;
+      return `${num} ${unit}`;
+    })
+    .replace(/[^\S\r\n]+/g, ' ')
+    .trim();
 }
 
 /**
@@ -105,6 +119,7 @@ Your task is to produce a COMPLETE, professionally rewritten resume that:
 7. NEVER includes internal instructions, prompt templates, agent words, or meta-commentary (such as "boundary iterative control", "as requested", "rewritten line") in any resume field.
 8. Uses standard ATS section headings.
 9. Normalizes skill aliases: 'JS' -> 'JavaScript', 'Node' -> 'Node.js', 'Mongo' -> 'MongoDB'.
+10. Preserves all original achievements, hackathons, awards, certifications, and courses from Candidate's Current Resume under 'achievements' and 'certifications'. DO NOT return empty arrays if the candidate's resume contained them.
 
 Return a JSON object with this EXACT structure:
 {
@@ -139,8 +154,8 @@ Return a JSON object with this EXACT structure:
     "education": [
       { "degree": "B.Tech in CS", "institution": "University Name", "year": "2024", "gpa": "" }
     ],
-    "certifications": [],
-    "achievements": []
+    "certifications": ["Certification Name or Training (preserve all from original resume if present)"],
+    "achievements": ["Achievement, Hackathon, or Award (preserve all from original resume if present)"]
   },
   "unsupportedSkills": [
     {
@@ -203,6 +218,7 @@ CRITICAL RULES:
 5. Improve WORDING and ORGANIZATION, not facts.
 6. Keep project bullets to 2-3 max, each 1-1.5 lines long.
 7. Never include internal prompt instructions or agent terminology anywhere in the output.
+8. Preserves all original achievements, hackathons, awards, certifications, and courses from Candidate's Current Resume under 'achievements' and 'certifications'. DO NOT discard or return empty arrays if the original resume contained them.
 
 Generate the complete optimized resume now.`;
 
@@ -230,6 +246,22 @@ Generate the complete optimized resume now.`;
     // Strictly preserve real original profile links; if original had none, do not invent
     sanitizedResume.linkedin = resumeData.linkedin || '';
     sanitizedResume.github = resumeData.github || '';
+
+    // Deterministically preserve original certifications and achievements if omitted or empty
+    const origCerts = Array.isArray(resumeData.certifications) && resumeData.certifications.length > 0
+      ? resumeData.certifications
+      : (Array.isArray(resumeData['certifications & training']) ? resumeData['certifications & training'] : []);
+
+    const origAchieve = Array.isArray(resumeData.achievements) && resumeData.achievements.length > 0
+      ? resumeData.achievements
+      : (Array.isArray(resumeData.achivements) ? resumeData.achivements : []);
+
+    if ((!sanitizedResume.certifications || sanitizedResume.certifications.length === 0) && origCerts.length > 0) {
+      sanitizedResume.certifications = [...origCerts].map(cleanString);
+    }
+    if ((!sanitizedResume.achievements || sanitizedResume.achievements.length === 0) && origAchieve.length > 0) {
+      sanitizedResume.achievements = [...origAchieve].map(cleanString);
+    }
 
     // If user confirmed skills, verify they are in skillCategories
     if (confirmedSkills && confirmedSkills.length > 0) {

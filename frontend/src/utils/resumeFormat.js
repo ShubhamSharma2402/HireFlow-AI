@@ -23,7 +23,13 @@ export const cleanResumeString = (str) => {
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/\u2264/g, '<=')
     .replace(/\u2265/g, '>=')
-    .replace(/\u00A0/g, ' ')
+    .replace(/[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000\uFEFF]/g, ' ')
+    .replace(/(\d+(?:\.\d+)?)\s*\/\s*([a-zA-Z%]+)/g, (match, num, unit) => {
+      if (unit === '%') return `${num}%`;
+      if (unit.toLowerCase() === 's') return `${num}s`;
+      return `${num} ${unit}`;
+    })
+    .replace(/[^\S\r\n]+/g, ' ')
     .trim();
 };
 
@@ -137,18 +143,20 @@ export const formatResumeToText = (resume) => {
     lines.push('');
   }
 
-  if (resume.certifications && resume.certifications.length > 0) {
+  const certs = resume.certifications || resume['certifications & training'] || [];
+  if (Array.isArray(certs) && certs.length > 0) {
     lines.push('CERTIFICATIONS');
-    resume.certifications.forEach((c) => {
+    certs.forEach((c) => {
       const cleanC = cleanResumeString(c);
       if (cleanC) lines.push(`• ${cleanC}`);
     });
     lines.push('');
   }
 
-  if (resume.achievements && resume.achievements.length > 0) {
+  const achieves = resume.achievements || resume.achivements || [];
+  if (Array.isArray(achieves) && achieves.length > 0) {
     lines.push('ACHIEVEMENTS');
-    resume.achievements.forEach((a) => {
+    achieves.forEach((a) => {
       const cleanA = cleanResumeString(a);
       if (cleanA) lines.push(`• ${cleanA}`);
     });
@@ -164,7 +172,7 @@ export const formatResumeToText = (resume) => {
  */
 export const downloadResumeAsPdf = async (resumeInput, filename = 'Optimized_Resume.pdf') => {
   const resumeText = typeof resumeInput === 'string'
-    ? cleanResumeString(resumeInput)
+    ? resumeInput.split('\n').map(l => cleanResumeString(l)).join('\n')
     : formatResumeToText(resumeInput);
 
   if (!resumeText || !resumeText.trim()) {
@@ -177,15 +185,14 @@ export const downloadResumeAsPdf = async (resumeInput, filename = 'Optimized_Res
   const doc = new jsPDF({
     unit: 'mm',
     format: 'a4',
-    putOnlyUsedFonts: true,
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const marginLeft = 20;
-  const marginRight = 20;
-  const marginTop = 20;
-  const marginBottom = 20;
+  const marginLeft = 16;
+  const marginRight = 16;
+  const marginTop = 14;
+  const marginBottom = 14;
   const maxWidth = pageWidth - marginLeft - marginRight;
 
   let y = marginTop;
@@ -199,7 +206,10 @@ export const downloadResumeAsPdf = async (resumeInput, filename = 'Optimized_Res
     'ACHIEVEMENTS', 'ACHIVEMENTS', 'EXTRACURRICULAR'
   ];
 
-  const isSection = (line) => SECTION_HEADERS.some(h => line.trim().toUpperCase() === h);
+  const isSection = (line) => {
+    const norm = line.trim().toUpperCase().replace(/[:]$/, '');
+    return SECTION_HEADERS.includes(norm);
+  };
   const isBullet = (line) => Boolean(line.trim().match(/^[-*•\u2013\u2014\u2022\u25cf\u25aa\u25ba\u2192]/));
   const isName = (line, index) => index === 0 && line.trim().length > 0 && line.trim().length < 60;
   const isContact = (line, index) => index === 1 && (line.includes('@') || line.includes('|') || line.includes('+'));
@@ -219,24 +229,24 @@ export const downloadResumeAsPdf = async (resumeInput, filename = 'Optimized_Res
     const trimmed = cleanResumeString(line.trim());
 
     if (!trimmed) {
-      y += 2.5;
+      y += 1.8;
       return;
     }
 
     // 1. Candidate Name
     if (isName(trimmed, index)) {
-      checkPageBreak(14);
+      checkPageBreak(12);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(18);
+      doc.setFontSize(16);
       doc.setTextColor(15, 23, 42); // slate-900
       doc.text(trimmed, pageWidth / 2, y, { align: 'center' });
-      y += 7.5;
+      y += 6.5;
       return;
     }
 
     // 2. Contact Line
     if (isContact(trimmed, index)) {
-      checkPageBreak(8);
+      checkPageBreak(7);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(71, 85, 105); // slate-600
@@ -280,101 +290,114 @@ export const downloadResumeAsPdf = async (resumeInput, filename = 'Optimized_Res
         }
       });
 
-      y += 6;
+      y += 5.0;
       return;
     }
 
     // 3. Section Heading
     if (isSection(trimmed)) {
-      checkPageBreak(12);
-      y += 2;
+      checkPageBreak(25); // Prevents orphaned heading at page bottom
+      y += 2.0;
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
+      doc.setFontSize(9.5);
       doc.setTextColor(15, 23, 42);
-      doc.text(trimmed, marginLeft, y);
+
+      let displaySection = trimmed.toUpperCase().replace(/[:]$/, '');
+      if (displaySection === 'ACHIVEMENTS') displaySection = 'ACHIEVEMENTS';
+      doc.text(displaySection, marginLeft, y);
 
       // Section underline
       doc.setDrawColor(15, 23, 42);
       doc.setLineWidth(0.35);
-      doc.line(marginLeft, y + 1, marginLeft + maxWidth, y + 1);
-      y += 5.5;
+      doc.line(marginLeft, y + 1.2, marginLeft + maxWidth, y + 1.2);
+      y += 4.5;
       return;
     }
 
     // 4. Bullet point
     if (isBullet(trimmed)) {
-      checkPageBreak(5);
+      checkPageBreak(4.5);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(51, 65, 85);
 
       const bulletText = trimmed.replace(/^[-*•\u2013\u2014\u2022\u25cf\u25aa\u25ba\u2192]\s*/, '');
-      const wrappedLines = doc.splitTextToSize(bulletText, maxWidth - 5);
+      const bulletIndent = 4.5;
+      const textStartX = marginLeft + bulletIndent;
+      const availableBulletWidth = maxWidth - bulletIndent - 3;
+      const wrappedLines = doc.splitTextToSize(bulletText, availableBulletWidth);
+
       wrappedLines.forEach((wl, wi) => {
-        checkPageBreak(4.5);
+        checkPageBreak(4.2);
         if (wi === 0) {
-          doc.text('•', marginLeft, y);
-          doc.text(wl, marginLeft + 4, y);
-        } else {
-          doc.text(wl, marginLeft + 4, y);
+          doc.text('•', marginLeft + 0.5, y);
         }
-        y += 4.2;
+        doc.text(wl, textStartX, y);
+        y += 3.8;
       });
       return;
     }
 
     // 5. Title / Entry line (e.g. Title | Company | Dates)
     if (trimmed.includes(' | ')) {
-      checkPageBreak(6);
+      checkPageBreak(5);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.setTextColor(15, 23, 42);
-      const wrappedLines = doc.splitTextToSize(trimmed, maxWidth);
+      const wrappedLines = doc.splitTextToSize(trimmed, maxWidth - 2);
       wrappedLines.forEach((wl) => {
-        checkPageBreak(4.5);
+        checkPageBreak(4.2);
         doc.text(wl, marginLeft, y);
-        y += 4.5;
+        y += 4.0;
       });
       return;
     }
 
     // 6. Regular text (e.g., summary, skill category)
-    checkPageBreak(5);
+    checkPageBreak(4.5);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(51, 65, 85);
 
     // If it's a categorized skill row (Category: skill1, skill2)
-    if (trimmed.includes(':') && trimmed.indexOf(':') < 30) {
+    if (trimmed.includes(':') && trimmed.indexOf(':') < 35) {
       const colonIdx = trimmed.indexOf(':');
       const catName = trimmed.slice(0, colonIdx + 1);
-      const skillsPart = trimmed.slice(colonIdx + 1);
+      const skillsPart = trimmed.slice(colonIdx + 1).trim();
 
       doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 23, 42);
       const catWidth = doc.getTextWidth(catName);
+
+      // Draw category title
+      checkPageBreak(4.2);
       doc.text(catName, marginLeft, y);
 
+      // Draw skills
       doc.setFont('helvetica', 'normal');
-      const wrappedSkills = doc.splitTextToSize(skillsPart, maxWidth - catWidth);
+      doc.setTextColor(51, 65, 85);
+      const wrappedSkills = doc.splitTextToSize(skillsPart, maxWidth - catWidth - 3);
+
       wrappedSkills.forEach((wl, wi) => {
         if (wi === 0) {
-          doc.text(wl, marginLeft + catWidth + 1, y);
+          doc.text(wl, marginLeft + catWidth + 1.5, y);
         } else {
-          y += 4.2;
-          checkPageBreak(4.5);
-          doc.text(wl, marginLeft, y);
+          y += 3.8;
+          checkPageBreak(4.2);
+          doc.text(wl, marginLeft + 3, y);
         }
       });
-      y += 4.5;
+      y += 4.0;
       return;
     }
 
-    // Regular paragraph
-    const wrappedLines = doc.splitTextToSize(trimmed, maxWidth);
+    // Regular paragraph (Summary)
+    const wrappedLines = doc.splitTextToSize(trimmed, maxWidth - 3);
     wrappedLines.forEach((wl) => {
-      checkPageBreak(4.5);
+      checkPageBreak(4.2);
       doc.text(wl, marginLeft, y);
-      y += 4.2;
+      y += 3.8;
     });
   });
 
